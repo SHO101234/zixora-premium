@@ -32,6 +32,14 @@ def replace_once(path, old, new):
         sys.exit(f"FAIL: {path}: anchor found {n}x (expected exactly 1): {old!r}")
     p.write_text(text.replace(old, new), encoding="utf-8")
     print(f"  ok {path}: {old[:60]!r} -> {new[:60]!r}")
+    def replace_all(path, old, new, expect):
+    p = Path(path)
+    text = p.read_text(encoding="utf-8")
+    n = text.count(old)
+    if n != expect:
+    sys.exit(f"FAIL: {path}: anchor found {n}x (expected {expect}): {old!r}")
+    p.write_text(text.replace(old, new), encoding="utf-8")
+        print(f"  ok {path}: {n}x {old[:60]!r} -> {new[:60]!r}")
 
 def replace_sub(path, old, new, expect):
     """Replace inside a JSON string VALUE only (keys untouched)."""
@@ -55,15 +63,15 @@ def replace_sub(path, old, new, expect):
     print(f"  ok {path}: {count[0]}x {old!r} -> {new!r} (values only)")
     return count[0]
 
-print("== version: Zixora Premium 1.0.2 (Z tray icons + update-check fix + uninstall cleanup) ==")
-# versionCode 50932: one above v1.0.1's 50931, so this installs as an
+print("== version: Zixora Premium 1.0.3 (Start-menu shortcut fix) ==")
+# versionCode 50933: one above v1.0.2's 50932, so this installs as an
 # update over it (same release key) instead of refusing.
 # NOTE: pubspec needs full semver (major.minor.patch) — "1.0+50916" is REJECTED
-# by `flutter pub get` ("Invalid version number"), so it is 1.0.2+50932.
-# The header will show "1.0.2".
+# by `flutter pub get` ("Invalid version number"), so it is 1.0.3+50933.
+# The header will show "1.0.3".
 replace_once("pubspec.yaml",
              "version: 5.9.15+50915",
-             "version: 1.0.2+50932")
+             "version: 1.0.3+50933")
 
 print("== applicationId / label / shortcuts ==")
 replace_once("android/app/build.gradle",
@@ -1278,12 +1286,29 @@ replace_once("windows/packaging/exe/inno_setup.sas",
 replace_once("windows/packaging/exe/inno_setup.sas",
              "Filename: \"{app}\\{{EXECUTABLE_NAME}}\"; Description: \"{cm:LaunchProgram,{{DISPLAY_NAME}}}\"; Flags: {% if PRIVILEGES_REQUIRED == 'admin' %}runascurrentuser{% endif %} shellexec nowait postinstall skipifsilent",
              "; No post-install auto-launch (Zixora): open the app from Start menu.")
+# v1.0.3: Start-menu/desktop/startup shortcuts pointed at HiddifyAdmin.exe.
+# fastforge renders {{EXECUTABLE_NAME}} as the helper exe — the Release dir
+# holds ZixoraPremium.exe AND the prebuilt HiddifyAdmin.exe, and fastforge
+# picks the helper — so the installed Start-menu shortcut launched the
+# admin helper (UAC, service install, exit) and never opened the app
+# (confirmed on his PC 2026-12-07: shortcut Target was HiddifyAdmin.exe;
+# desktop shortcut made by hand from ZixoraPremium.exe worked; manual
+# Target edit to ZixoraPremium.exe fixed Start-menu launch). Pin the app
+# exe name in the installer script itself. MUST run AFTER the [Run]
+# replace above, whose search string still contains {{EXECUTABLE_NAME}}.
+# 6 occurrences remain after that replace: UninstallDisplayIcon, 3 [Icons]
+# entries, 2 AppCompatFlags Registry lines.
+replace_all("windows/packaging/exe/inno_setup.sas",
+            "{{EXECUTABLE_NAME}}",
+            "ZixoraPremium.exe",
+            expect=6)
 for _p, _need in [
     ("windows/CMakeLists.txt", 'set(BINARY_NAME "ZixoraPremium")'),
     ("windows/runner/Runner.rc", 'VALUE "ProductName", "Zixora Premium"'),
     ("windows/runner/main.cpp", 'window.Create(L"Zixora Premium", origin, size)'),
     ("windows/packaging/exe/make_config.yaml", "display_name: Zixora Premium"),
     ("windows/packaging/exe/inno_setup.sas", "; No post-install auto-launch (Zixora)"),
+    ("windows/packaging/exe/inno_setup.sas", "ZixoraPremium.exe"),
     ("lib/core/model/constants.dart", "api.github.com/repos/SHO101234/zixora-premium/releases"),
     ("lib/features/app_update/model/install_kind.dart", "Zixora.Premium-Windows-Setup-x64.exe"),
     ("windows/packaging/exe/inno_setup.sas", "{userappdata}\\Zixora\\Zixora Premium"),
