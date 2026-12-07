@@ -32,14 +32,15 @@ def replace_once(path, old, new):
         sys.exit(f"FAIL: {path}: anchor found {n}x (expected exactly 1): {old!r}")
     p.write_text(text.replace(old, new), encoding="utf-8")
     print(f"  ok {path}: {old[:60]!r} -> {new[:60]!r}")
+    
     def replace_all(path, old, new, expect):
     p = Path(path)
     text = p.read_text(encoding="utf-8")
     n = text.count(old)
     if n != expect:
-    sys.exit(f"FAIL: {path}: anchor found {n}x (expected {expect}): {old!r}")
+        sys.exit(f"FAIL: {path}: anchor found {n}x (expected {expect}): {old!r}")
     p.write_text(text.replace(old, new), encoding="utf-8")
-        print(f"  ok {path}: {n}x {old[:60]!r} -> {new[:60]!r}")
+    print(f"  ok {path}: {n}x {old[:60]!r} -> {new[:60]!r}")
 
 def replace_sub(path, old, new, expect):
     """Replace inside a JSON string VALUE only (keys untouched)."""
