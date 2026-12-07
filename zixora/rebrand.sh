@@ -277,7 +277,7 @@ for _src, _dst in [
     # v1.0.7: Renew (packages provider + bottom sheet).
     ("zixora/lib/features/renew/renew_packages.dart", "lib/features/renew/renew_packages.dart"),
     ("zixora/lib/features/renew/widget/renew_sheet.dart", "lib/features/renew/widget/renew_sheet.dart"),
-        # v1.0.2: Z tray icons (replace the Hiddify H mark in the system tray).
+    # v1.0.2: Z tray icons (replace the Hiddify H mark in the system tray).
     ("zixora/tray/tray_icon.png", "assets/images/tray_icon.png"),
     ("zixora/tray/tray_icon.ico", "assets/images/tray_icon.ico"),
     ("zixora/tray/tray_icon_dark.png", "assets/images/tray_icon_dark.png"),
@@ -1264,8 +1264,8 @@ replace_once("lib/features/app_update/data/app_update_repository.dart",
 # derives it from the exe's CompanyName\ProductName), so uninstall left
 # db.sqlite (plaintext subscription URL!) behind. Remove both paths.
 replace_once("windows/packaging/exe/inno_setup.sas",
-             "Type: filesandordirs; Name: \\"{userappdata}\\Hiddify\\"",
-             "Type: filesandordirs; Name: \\"{userappdata}\\Zixora\\Zixora Premium\\"\nType: filesandordirs; Name: \\"{userappdata}\\Hiddify\\"")
+             "Type: filesandordirs; Name: \"{userappdata}\\Hiddify\"",
+             "Type: filesandordirs; Name: \"{userappdata}\\Zixora\\Zixora Premium\"\nType: filesandordirs; Name: \"{userappdata}\\Hiddify\"")
 # Windows installer: NO post-install auto-launch (v1.0.1-windows fix, 2026-12-07).
 # The auto-launched first instance starts windowless and holds the
 # single-instance mutex, so later Start-menu launches hand off to it and
