@@ -1232,7 +1232,7 @@ print(f"  copied {_ico_src} -> windows/runner/resources/app_icon.ico")
 # removed: the installer never launches the app; the user opens it from
 # Start menu / desktop.
 replace_once("windows/packaging/exe/inno_setup.sas",
-             "Filename: \"{app}\\{{EXECUTABLE_NAME}}\"; Description: \"{cm:LaunchProgram,{{DISPLAY_NAME}}\"; Flags: {% if PRIVILEGES_REQUIRED == 'admin' %}runascurrentuser{% endif %} shellexec nowait postinstall skipifsilent",
+             "Filename: \"{app}\\{{EXECUTABLE_NAME}}\"; Description: \"{cm:LaunchProgram,{{DISPLAY_NAME}}}\"; Flags: {% if PRIVILEGES_REQUIRED == 'admin' %}runascurrentuser{% endif %} shellexec nowait postinstall skipifsilent",
              "; No post-install auto-launch (Zixora): open the app from Start menu.")
 for _p, _need in [
     ("windows/CMakeLists.txt", 'set(BINARY_NAME "ZixoraPremium")'),
