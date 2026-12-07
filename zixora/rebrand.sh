@@ -33,7 +33,7 @@ def replace_once(path, old, new):
     p.write_text(text.replace(old, new), encoding="utf-8")
     print(f"  ok {path}: {old[:60]!r} -> {new[:60]!r}")
     
-    def replace_all(path, old, new, expect):
+def replace_all(path, old, new, expect):
     p = Path(path)
     text = p.read_text(encoding="utf-8")
     n = text.count(old)
