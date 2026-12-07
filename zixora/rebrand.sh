@@ -55,15 +55,15 @@ def replace_sub(path, old, new, expect):
     print(f"  ok {path}: {count[0]}x {old!r} -> {new!r} (values only)")
     return count[0]
 
-print("== version: Zixora Premium 1.0.0 (version reset for customers — same code as 1.0.13) ==")
-# versionCode 50930: one above v1.0.13's 50929, so this installs as an
+print("== version: Zixora Premium 1.0.1 (Windows installer fix — no post-install auto-launch) ==")
+# versionCode 50931: one above v1.0.0's 50930, so this installs as an
 # update over it (same release key) instead of refusing.
 # NOTE: pubspec needs full semver (major.minor.patch) — "1.0+50916" is REJECTED
-# by `flutter pub get` ("Invalid version number"), so it is 1.0.0+50930.
-# The header will show "1.0.0".
+# by `flutter pub get` ("Invalid version number"), so it is 1.0.1+50931.
+# The header will show "1.0.1".
 replace_once("pubspec.yaml",
              "version: 5.9.15+50915",
-             "version: 1.0.0+50930")
+             "version: 1.0.1+50931")
 
 print("== applicationId / label / shortcuts ==")
 replace_once("android/app/build.gradle",
@@ -1222,11 +1222,24 @@ if not _ico_src.exists():
     sys.exit(f"FAIL: overlay file missing: {_ico_src}")
 shutil.copyfile(_ico_src, "windows/runner/resources/app_icon.ico")
 print(f"  copied {_ico_src} -> windows/runner/resources/app_icon.ico")
+# Windows installer: NO post-install auto-launch (v1.0.1-windows fix, 2026-12-07).
+# The auto-launched first instance starts windowless and holds the
+# single-instance mutex, so later Start-menu launches hand off to it and
+# vanish; a user-launched exe (direct double-click, portable or installed)
+# always opens fine. Per the official Inno Setup docs, removing `postinstall`
+# alone does NOT stop the launch — without it the entry runs automatically
+# before the final dialog, with no checkbox. So the whole [Run] entry is
+# removed: the installer never launches the app; the user opens it from
+# Start menu / desktop.
+replace_once("windows/packaging/exe/inno_setup.sas",
+             "Filename: \"{app}\\{{EXECUTABLE_NAME}}\"; Description: \"{cm:LaunchProgram,{{DISPLAY_NAME}}\"; Flags: {% if PRIVILEGES_REQUIRED == 'admin' %}runascurrentuser{% endif %} shellexec nowait postinstall skipifsilent",
+             "; No post-install auto-launch (Zixora): open the app from Start menu.")
 for _p, _need in [
     ("windows/CMakeLists.txt", 'set(BINARY_NAME "ZixoraPremium")'),
     ("windows/runner/Runner.rc", 'VALUE "ProductName", "Zixora Premium"'),
     ("windows/runner/main.cpp", 'window.Create(L"Zixora Premium", origin, size)'),
     ("windows/packaging/exe/make_config.yaml", "display_name: Zixora Premium"),
+    ("windows/packaging/exe/inno_setup.sas", "; No post-install auto-launch (Zixora)"),
 ]:
     if _need not in Path(_p).read_text(encoding="utf-8"):
         sys.exit(f"FAIL: {_p}: missing branded string: {_need!r}")
