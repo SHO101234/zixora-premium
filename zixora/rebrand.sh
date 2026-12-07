@@ -55,15 +55,15 @@ def replace_sub(path, old, new, expect):
     print(f"  ok {path}: {count[0]}x {old!r} -> {new!r} (values only)")
     return count[0]
 
-print("== version: Zixora Premium 1.0.1 (Windows installer fix — no post-install auto-launch) ==")
-# versionCode 50931: one above v1.0.0's 50930, so this installs as an
+print("== version: Zixora Premium 1.0.2 (Z tray icons + update-check fix + uninstall cleanup) ==")
+# versionCode 50932: one above v1.0.1's 50931, so this installs as an
 # update over it (same release key) instead of refusing.
 # NOTE: pubspec needs full semver (major.minor.patch) — "1.0+50916" is REJECTED
-# by `flutter pub get` ("Invalid version number"), so it is 1.0.1+50931.
-# The header will show "1.0.1".
+# by `flutter pub get` ("Invalid version number"), so it is 1.0.2+50932.
+# The header will show "1.0.2".
 replace_once("pubspec.yaml",
              "version: 5.9.15+50915",
-             "version: 1.0.1+50931")
+             "version: 1.0.2+50932")
 
 print("== applicationId / label / shortcuts ==")
 replace_once("android/app/build.gradle",
@@ -277,6 +277,15 @@ for _src, _dst in [
     # v1.0.7: Renew (packages provider + bottom sheet).
     ("zixora/lib/features/renew/renew_packages.dart", "lib/features/renew/renew_packages.dart"),
     ("zixora/lib/features/renew/widget/renew_sheet.dart", "lib/features/renew/widget/renew_sheet.dart"),
+        # v1.0.2: Z tray icons (replace the Hiddify H mark in the system tray).
+    ("zixora/tray/tray_icon.png", "assets/images/tray_icon.png"),
+    ("zixora/tray/tray_icon.ico", "assets/images/tray_icon.ico"),
+    ("zixora/tray/tray_icon_dark.png", "assets/images/tray_icon_dark.png"),
+    ("zixora/tray/tray_icon_dark.ico", "assets/images/tray_icon_dark.ico"),
+    ("zixora/tray/tray_icon_connected.png", "assets/images/tray_icon_connected.png"),
+    ("zixora/tray/tray_icon_connected.ico", "assets/images/tray_icon_connected.ico"),
+    ("zixora/tray/tray_icon_disconnected.png", "assets/images/tray_icon_disconnected.png"),
+    ("zixora/tray/tray_icon_disconnected.ico", "assets/images/tray_icon_disconnected.ico"),
 ]:
     _s, _d = Path(_src), Path(_dst)
     if not _s.exists():
@@ -1222,6 +1231,41 @@ if not _ico_src.exists():
     sys.exit(f"FAIL: overlay file missing: {_ico_src}")
 shutil.copyfile(_ico_src, "windows/runner/resources/app_icon.ico")
 print(f"  copied {_ico_src} -> windows/runner/resources/app_icon.ico")
+print("== v1.0.2: update check points at our repo + uninstall removes our data ==")
+# SECURITY AUDIT 2026-12-07: the stock update checker queried UPSTREAM
+# Hiddify's releases (api.github.com/repos/hiddify/hiddify-app) and would
+# offer Hiddify 5.9.15 as an "update" to Zixora users (its tag parses, its
+# Windows setup asset exists). Point it at our repo, teach the parser our
+# `premium-vX.Y.Z-windows` tags (a "-windows" suffix is a platform marker,
+# not a pre-release), look for our setup asset name, and only consider the
+# releases this platform can install from (Windows tags end in "-windows").
+# The v1.0.2-windows release MUST be published as a full release (not a
+# pre-release), or the checker filters it out for non-beta users.
+replace_once("lib/core/model/constants.dart",
+             "https://api.github.com/repos/SHO101234/hiddify-app/releases",
+             "https://api.github.com/repos/SHO101234/zixora-premium/releases")
+replace_once("lib/core/model/constants.dart",
+             "https://github.com/SHO101234/hiddify-app/releases/latest",
+             "https://github.com/SHO101234/zixora-premium/releases/latest")
+replace_once("lib/features/app_update/data/github_release_parser.dart",
+             "static final _tag = RegExp(r'^v?(",
+             "static final _tag = RegExp(r'^(?:premium-)?v?(")
+replace_once("lib/features/app_update/data/github_release_parser.dart",
+             "preRelease: suffix.isNotEmpty || json['prerelease'] == true,",
+             "preRelease: (suffix.isNotEmpty && suffix != 'windows') || json['prerelease'] == true,")
+replace_once("lib/features/app_update/model/install_kind.dart",
+             "windowsSetup => release.asset('Hiddify-Windows-Setup-x64.exe'),",
+             "windowsSetup => release.asset('Zixora.Premium-Windows-Setup-x64.exe'),")
+replace_once("lib/features/app_update/data/app_update_repository.dart",
+             "      final releases = [\n        for (final json in response.data!)\n          if (GithubReleaseParser.parse((json as Map).cast<String, dynamic>()) case final parsed?)\n            if (includePreReleases || !parsed.preRelease) parsed,\n      ];",
+             "      final releases = [\n        for (final json in response.data!)\n          if (GithubReleaseParser.parse((json as Map).cast<String, dynamic>()) case final parsed?)\n            // Zixora: Windows tags end in '-windows', Android tags do not —\n            // only consider the releases this platform can install from.\n            if (PlatformUtils.isWindows\n                ? parsed.releaseTag.endsWith('-windows')\n                : !parsed.releaseTag.endsWith('-windows'))\n              if (includePreReleases || !parsed.preRelease) parsed,\n      ];")
+# AUDIT 2026-12-07: [UninstallDelete] removed {userappdata}\Hiddify, but the
+# app's real data dir is {userappdata}\Zixora\Zixora Premium (path_provider
+# derives it from the exe's CompanyName\ProductName), so uninstall left
+# db.sqlite (plaintext subscription URL!) behind. Remove both paths.
+replace_once("windows/packaging/exe/inno_setup.sas",
+             "Type: filesandordirs; Name: \\"{userappdata}\\Hiddify\\"",
+             "Type: filesandordirs; Name: \\"{userappdata}\\Zixora\\Zixora Premium\\"\nType: filesandordirs; Name: \\"{userappdata}\\Hiddify\\"")
 # Windows installer: NO post-install auto-launch (v1.0.1-windows fix, 2026-12-07).
 # The auto-launched first instance starts windowless and holds the
 # single-instance mutex, so later Start-menu launches hand off to it and
@@ -1240,10 +1284,20 @@ for _p, _need in [
     ("windows/runner/main.cpp", 'window.Create(L"Zixora Premium", origin, size)'),
     ("windows/packaging/exe/make_config.yaml", "display_name: Zixora Premium"),
     ("windows/packaging/exe/inno_setup.sas", "; No post-install auto-launch (Zixora)"),
+    ("lib/core/model/constants.dart", "api.github.com/repos/SHO101234/zixora-premium/releases"),
+    ("lib/features/app_update/model/install_kind.dart", "Zixora.Premium-Windows-Setup-x64.exe"),
+    ("windows/packaging/exe/inno_setup.sas", "{userappdata}\\Zixora\\Zixora Premium"),
 ]:
     if _need not in Path(_p).read_text(encoding="utf-8"):
         sys.exit(f"FAIL: {_p}: missing branded string: {_need!r}")
 print("  windows branding verified (exe name, version info, window title, installer config)")
+for _tray in ("assets/images/tray_icon.png", "assets/images/tray_icon.ico",
+              "assets/images/tray_icon_dark.png", "assets/images/tray_icon_dark.ico",
+              "assets/images/tray_icon_connected.png", "assets/images/tray_icon_connected.ico",
+              "assets/images/tray_icon_disconnected.png", "assets/images/tray_icon_disconnected.ico"):
+    if not Path(_tray).exists() or Path(_tray).stat().st_size < 1000:
+        sys.exit(f"FAIL: tray icon missing or too small: {_tray}")
+print("  tray icons present (Z mark, 4 states, png+ico)")
 
 print("== post-checks ==")
 left = []
