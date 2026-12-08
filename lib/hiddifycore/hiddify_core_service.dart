@@ -63,6 +63,17 @@ class HiddifyCoreService with InfraLogger {
         .run();
   }
 
+  /// Makes sure the core's clients exist, starting the core if needed. Returns
+  /// the setup error when the core cannot be started, so callers can report it
+  /// instead of throwing LateInitializationError on an uninitialized client.
+  Future<String?> _ensureCoreReady() async {
+    if (core.isInitialized()) return null;
+    final setupError = await setup().run().then((either) => either.fold<String?>((l) => l, (_) => null));
+    if (setupError != null) return setupError;
+    if (!core.isInitialized()) return 'core setup failed: the core did not start';
+    return null;
+  }
+
   /// validates config by path and save it
   ///
   /// [path] is used to save validated config
@@ -71,11 +82,17 @@ class HiddifyCoreService with InfraLogger {
 
   TaskEither<String, Unit> validateConfigByPath(String path, String tempPath, bool debug) {
     return TaskEither(() async {
+      // The core's clients only exist after setup() answers its gRPC hello. On a
+      // fresh install the add-profile flow can reach here first; reading fgClient
+      // then throws LateInitializationError instead of a usable error.
+      final setupError = await _ensureCoreReady();
+      if (setupError != null) return left(setupError);
       try {
         final response = await core.fgClient.parse(ParseRequest(tempPath: tempPath, configPath: path, debug: false));
         if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
       } catch (e) {
-        await setup().run();
+        final retryError = await _ensureCoreReady();
+        if (retryError != null) return left(retryError);
         final response = await core.fgClient.parse(ParseRequest(tempPath: tempPath, configPath: path, debug: false));
         if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
       }
@@ -90,6 +107,8 @@ class HiddifyCoreService with InfraLogger {
 
   TaskEither<String, String> generateFullConfigByPath(String path) {
     return TaskEither(() async {
+      final setupError = await _ensureCoreReady();
+      if (setupError != null) return left(setupError);
       final response = await core.fgClient.parse(ParseRequest(configPath: path, debug: false));
       if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
       return right(response.content);
