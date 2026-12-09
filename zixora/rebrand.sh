@@ -64,15 +64,140 @@ def replace_sub(path, old, new, expect):
     print(f"  ok {path}: {count[0]}x {old!r} -> {new!r} (values only)")
     return count[0]
 
-print("== version: Zixora Premium 1.0.4 (fgClient fix on profile add) ==")
-# versionCode 50934: one above v1.0.3's 50933, so this installs as an
+print("== version: Zixora Premium 1.0.5 (port-17078 leftover-process fix) ==")
+# versionCode 50935: one above v1.0.4's 50934, so this installs as an
 # update over it (same release key) instead of refusing.
 # NOTE: pubspec needs full semver (major.minor.patch) — "1.0+50916" is REJECTED
-# by `flutter pub get` ("Invalid version number"), so it is 1.0.4+50934.
-# The header will show "1.0.4".
+# by `flutter pub get` ("Invalid version number"), so it is 1.0.5+50935.
+# The header will show "1.0.5".
 replace_once("pubspec.yaml",
              "version: 5.9.15+50915",
-             "version: 1.0.4+50934")
+             "version: 1.0.5+50935")
+
+print("== v1.0.5 (Windows): clear stale core processes, require fgClient before profile add ==")
+# The v1.0.4 fix (commit 8b987fe) edited lib/hiddifycore/hiddify_core_service.dart
+# directly on main, but the Windows workflow builds from the pristine v5.9.15 tag
+# and only takes zixora/ from main — so that fix never shipped, and the failing
+# PC still saw LateInitializationError on fgClient. The core fix therefore lives
+# HERE, as patches on the pristine files, like every other rebrand change.
+# Two parts: (1) on Windows, kill leftover ZixoraPremium.exe /
+# HiddifyCoreEngine.exe processes (never this process) before the core starts,
+# so a stale process cannot keep holding local port 17078; (2) the profile
+# flow must check the foreground client specifically — the TUN paths can assign
+# bgClient without fgClient, so isInitialized() (bgClient only) can be true
+# while fgClient is still uninitialized.
+replace_once("lib/hiddifycore/core_interface/core_interface.dart",
+             """  bool isInitialized() {
+    try {
+      final _ = bgClient; // Check whether the late client field has been initialized.
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }""",
+             """  bool isInitialized() {
+    try {
+      final _ = bgClient; // Check whether the late client field has been initialized.
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Whether the foreground client exists. The profile flow reads fgClient,
+  /// and the TUN paths can assign bgClient without it, so [isInitialized]
+  /// alone does not prove the foreground client is usable.
+  bool isFgInitialized() {
+    try {
+      final _ = fgClient; // Check whether the late field has been initialized.
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }""")
+replace_once("lib/hiddifycore/hiddify_core_service.dart",
+             """import 'dart:async';
+import 'dart:convert';""",
+             """import 'dart:async';
+import 'dart:convert';
+import 'dart:io';""")
+replace_once("lib/hiddifycore/hiddify_core_service.dart",
+             """  /// validates config by path and save it""",
+             """  /// Makes sure the core's foreground client exists, starting the core if
+  /// needed. Returns the setup error when the core cannot be started, so
+  /// callers can report it instead of throwing LateInitializationError on an
+  /// uninitialized fgClient.
+  Future<String?> _ensureCoreReady() async {
+    if (core.isFgInitialized()) return null;
+    final setupError = await setup().run().then((either) => either.fold<String?>((l) => l, (_) => null));
+    if (setupError != null) return setupError;
+    if (!core.isFgInitialized()) return 'core setup failed: the core did not start';
+    return null;
+  }
+
+  /// On Windows, an earlier Zixora Premium run can stay behind (tray, or a
+  /// crash) still holding the core's local port 17078, so this start's gRPC
+  /// hello fails and adding a profile dies with LateInitializationError.
+  /// Clear those leftover app/engine processes before the core starts. Never
+  /// touches this process itself, and never fails startup when the cleanup
+  /// itself cannot run: setup() then surfaces the real core error.
+  Future<void> _clearStaleWindowsCoreProcesses() async {
+    if (!Platform.isWindows) return;
+    final ownPid = pid;
+    for (final image in const ['ZixoraPremium.exe', 'HiddifyCoreEngine.exe']) {
+      try {
+        final result = await Process.run('taskkill', ['/F', '/IM', image, '/FI', 'PID ne $ownPid']);
+        if (result.exitCode == 0) {
+          loggy.debug('cleared leftover $image processes (not pid $ownPid)');
+        }
+      } catch (e) {
+        loggy.debug('stale-process cleanup for $image skipped: $e');
+      }
+    }
+  }
+
+  /// validates config by path and save it""")
+replace_once("lib/hiddifycore/hiddify_core_service.dart",
+             """    return TaskEither(() async {
+      try {
+        final response = await core.fgClient.parse(ParseRequest(tempPath: tempPath, configPath: path, debug: false));
+        if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
+      } catch (e) {
+        await setup().run();""",
+             """    return TaskEither(() async {
+      // The core's foreground client only exists after setup() answers its
+      // gRPC hello. On a fresh install the add-profile flow can reach here
+      // first; reading fgClient then throws LateInitializationError instead
+      // of a usable error.
+      final setupError = await _ensureCoreReady();
+      if (setupError != null) return left(setupError);
+      try {
+        final response = await core.fgClient.parse(ParseRequest(tempPath: tempPath, configPath: path, debug: false));
+        if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
+      } catch (e) {
+        final retryError = await _ensureCoreReady();
+        if (retryError != null) return left(retryError);""")
+replace_once("lib/hiddifycore/hiddify_core_service.dart",
+             """  TaskEither<String, String> generateFullConfigByPath(String path) {
+    return TaskEither(() async {
+      final response = await core.fgClient.parse(ParseRequest(configPath: path, debug: false));""",
+             """  TaskEither<String, String> generateFullConfigByPath(String path) {
+    return TaskEither(() async {
+      final setupError = await _ensureCoreReady();
+      if (setupError != null) return left(setupError);
+      final response = await core.fgClient.parse(ParseRequest(configPath: path, debug: false));""")
+replace_once("lib/hiddifycore/hiddify_core_service.dart",
+             """      // the status listener in place stops counting before its channel is replaced
+      _statusListener++;
+      try {""",
+             """      // the status listener in place stops counting before its channel is replaced
+      _statusListener++;
+      // Windows: clear a leftover app/engine process holding the core's local
+      // port (17078) before the core starts, but only when this process has
+      // no core client yet, so a running connection's own engine is never
+      // touched.
+      if (!core.isFgInitialized()) await _clearStaleWindowsCoreProcesses();
+      try {""")
 
 print("== applicationId / label / shortcuts ==")
 replace_once("android/app/build.gradle",
